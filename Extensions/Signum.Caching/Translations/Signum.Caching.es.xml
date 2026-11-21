@@ -1,5 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <Translations>
+  <Type Name="CacheMessage">
+    <Member Name="Snapshot" Description="Foto fija" />
+    <Member Name="SnapshotExplanation" Description="No se invalida por cambios en la entidad referenciada. Se renueva cuando se invalida su contenedor." />
+  </Type>
   <Type Name="CachePermission">
     <Member Name="InvalidateCache" Description="Invalidar caché" />
     <Member Name="ViewCache" Description="Ver Caché" />

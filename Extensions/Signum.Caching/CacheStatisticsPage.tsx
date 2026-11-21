@@ -1,7 +1,7 @@
 
 import * as React from 'react'
 import { useLocation, useParams } from 'react-router-dom'
-import { Tab, Tabs } from 'react-bootstrap'
+import { OverlayTrigger, Tab, Tabs, Tooltip } from 'react-bootstrap'
 import { CacheClient } from './CacheClient'
 import { useAPI, useAPIWithReload } from '@framework/Hooks'
 import { SearchControl } from '@framework/Search'
@@ -127,6 +127,7 @@ export default function CacheStatisticsPage(): React.JSX.Element {
   function RenderTree(p: { table: CacheClient.CacheTableStats, depth: number }): React.JSX.Element {
     const table = p.table;
     const depth = p.depth;
+    const snapshotTooltipId = React.useId();
 
     const opacity =
       depth == 0 ? 1 :
@@ -138,7 +139,13 @@ export default function CacheStatisticsPage(): React.JSX.Element {
       <>
         <AccessibleRow style={{ opacity: opacity }} key={table.tableName}>
           <td> {Array.repeat(depth, " → ").join("") + table.tableName}</td >
-          <td> {table.typeName} </td>
+          <td>
+            {table.typeName}
+            {table.isSnapshot &&
+              <OverlayTrigger placement="top" overlay={<Tooltip id={snapshotTooltipId}>{CacheMessage.SnapshotExplanation.niceToString()}</Tooltip>}>
+                <span className="badge text-bg-info ms-2" tabIndex={0}>{CacheMessage.Snapshot.niceToString()}</span>
+              </OverlayTrigger>}
+          </td>
           <td> {table.count != undefined ? table.count.toString() : `-- ${CacheMessage.NotLoaded.niceToString()} --`} </td>
           <td> {table.hits} </td>
           <td> {table.invalidations}</td>

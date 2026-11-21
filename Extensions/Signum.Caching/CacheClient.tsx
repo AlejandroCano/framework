@@ -57,6 +57,7 @@ export namespace CacheClient {
   }
   
   export interface CacheTableStats {
+    isSnapshot: boolean;
     tableName: string;
     typeName: string;
     count: number;

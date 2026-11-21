@@ -27,5 +27,7 @@ export namespace CacheMessage {
   export const TableStats: MessageKey = new MessageKey("CacheMessage", "TableStats");
   export const Table: MessageKey = new MessageKey("CacheMessage", "Table");
   export const Count: MessageKey = new MessageKey("CacheMessage", "Count");
+  export const Snapshot: MessageKey = new MessageKey("CacheMessage", "Snapshot");
+  export const SnapshotExplanation: MessageKey = new MessageKey("CacheMessage", "SnapshotExplanation");
 }
 

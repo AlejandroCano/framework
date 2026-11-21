@@ -110,6 +110,7 @@ public class CacheStateTS
 
 public class CacheTableTS
 {
+    public bool isSnapshot;
     public string tableName;
     public string typeName;
     public int? count;
@@ -121,6 +122,7 @@ public class CacheTableTS
 
     public CacheTableTS(CachedTableBase ct)
     {
+        this.isSnapshot = ct.IsSnapshot;
         this.tableName = ct.Table.Name.Name;
         this.typeName = ct.Type.TypeName();
         this.count = ct.Count;
