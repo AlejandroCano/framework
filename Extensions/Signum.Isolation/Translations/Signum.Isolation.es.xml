@@ -2,8 +2,10 @@
 <Translations>
   <Type Name="IsolationEntity" Description="Aislamiento">
     <Member Name="Name" Description="Nombre" />
+    <Member Name="Inactive" Description="Inactivo" />
   </Type>
   <Type Name="IsolationMessage">
+    <Member Name="Isolation0IsInactive" Description="El aislamiento {0} está inactivo. Reinicie la aplicación después de cambiar su estado de inactividad." />
     <Member Name="Entity0HasIsolation1ButCurrentIsolationIs2" Description="Entidad {0} tiene aislamiento {1} pero el aislamiento actual es {2}" />
     <Member Name="Entity0HasIsolation1ButEntity2HasIsolation3" Description="La entidad '{0}' tiene aislamiento {1} pero la entidad '{2}' tiene aislamiento {3}" />
     <Member Name="GlobalEntity" Description="Entidad global" />

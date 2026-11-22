@@ -4,7 +4,7 @@ using System.IO;
 
 namespace Signum.Isolation;
 
-public static class IsolationLogic
+public static partial class IsolationLogic
 {
     public static bool IsStarted;
 
@@ -35,7 +35,8 @@ public static class IsolationLogic
             {
                 Entity = iso,
                 iso.Id,
-                iso.Name
+                iso.Name,
+                iso.Inactive
             });
 
 
@@ -54,10 +55,13 @@ public static class IsolationLogic
         };
 
         sb.Schema.EntityEventsGlobal.PreSaving += EntityEventsGlobal_PreSaving;
+        sb.Schema.EntityEventsGlobal.Retrieved += (entity, ctx) => AssertVisible(entity);
+        sb.Schema.CacheFilter += GetInactiveCacheFilter;
         sb.Schema.SchemaCompleted += AssertIsolationStrategies;
         OperationLogic.SurroundOperation += OperationLogic_SurroundOperation;
 
-        Isolations = sb.GlobalLazy(() => Database.RetrieveAllLite<IsolationEntity>(),
+        Isolations = sb.GlobalLazy(() => Database.Query<IsolationEntity>()
+            .Where(i => !i.Inactive).Select(i => i.ToLite()).ToList(),
             new InvalidateWith(typeof(IsolationEntity)));
 
 
@@ -78,6 +82,7 @@ public static class IsolationLogic
 
     static void EntityEventsGlobal_PreSaving(Entity ident, PreSavingContext ctx)
     {
+        AssertActive(ident.TryIsolation());
         if (strategies.TryGet(ident.GetType(), IsolationStrategy.None) != IsolationStrategy.None && IsolationEntity.Current != null)
         {
             if (ident.Mixin<IsolationMixin>().Isolation == null)
@@ -141,6 +146,7 @@ public static class IsolationLogic
     static readonly GenericInvoker<Action<IsolationStrategy>> giRegisterFilterQuery = new(strategy => Register_FilterQuery<Entity>(strategy));
     static void Register_FilterQuery<T>(IsolationStrategy stragegy) where T : Entity
     {
+        Schema.Current.EntityEvents<T>().FilterQuery += args => GetInactiveFilter<T>();
         Schema.Current.EntityEvents<T>().FilterQuery += (FilterQueryArgs args) =>
         {
             if (ExecutionMode.InGlobal || IsolationEntity.Current == null)

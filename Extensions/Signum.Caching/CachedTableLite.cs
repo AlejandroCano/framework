@@ -51,7 +51,8 @@ class CachedTableLite<T> : CachedTableBase where T : Entity
 
         this.lastPartialJoin = lastPartialJoin;
         this.remainingJoins = remainingJoins;
-        this.currentAlias = aliasGenerator.NextTableAlias(table.Name.Name);
+        this.currentAlias = ctr.currentAlias!;
+        this.FilterAlias = currentAlias.ToString();
         var isPostgres = Schema.Current.Settings.IsPostgres;
 
         //Query
@@ -62,7 +63,8 @@ class CachedTableLite<T> : CachedTableBase where T : Entity
                 table.Name.ToString(),
                 currentAlias.ToString());
 
-            select += this.lastPartialJoin + currentAlias + "." + table.PrimaryKey.Name.SqlEscape(isPostgres) + "\n" + this.remainingJoins;
+            ctr.remainingJoins = this.lastPartialJoin + currentAlias + "." + table.PrimaryKey.Name.SqlEscape(isPostgres) + "\n" + this.remainingJoins;
+            select += ctr.remainingJoins;
 
             query = new SqlPreCommandSimple(select);
         }
@@ -90,7 +92,7 @@ class CachedTableLite<T> : CachedTableBase where T : Entity
                     if (CacheLogic.LogWriter != null)
                         CacheLogic.LogWriter.WriteLine("Load {0}".FormatWith(GetType().TypeName()));
 
-                    Connector.Current.ExecuteDataReaderOptionalDependency(query, OnChange, fr =>
+                    Connector.Current.ExecuteDataReaderOptionalDependency(GetLoadQuery(), OnChange, fr =>
                     {
                         var obj = rowReader(fr);
                         result[idGetter(obj)] = obj; //Could be repeated joins
@@ -144,6 +146,9 @@ class CachedTableLite<T> : CachedTableBase where T : Entity
     public Lite<T> GetLite(PrimaryKey id, IRetriever retriever, Type modelType)
     {
         Interlocked.Increment(ref hits);
+
+        if (!GetRows().ContainsKey(id))
+            throw new EntityNotFoundException(typeof(T), id);
 
         var model = liteModelConstructors.GetOrThrow(modelType).GetModel(id, retriever);
 

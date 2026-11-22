@@ -44,6 +44,9 @@ public static class SchedulerLogic
         if (sb.AlreadyDefined(MethodInfo.GetCurrentMethod()))
             return;
 
+        sb.Schema.RegisterBackgroundExecutionContext((ScheduledTaskEntity st) => st.Task);
+        sb.Schema.RegisterBackgroundExecutionContext((ScheduledTaskEntity st) => st.User.Entity);
+
         HolidayCalendarLogic.Start(sb);
         AuthLogic.AssertStarted(sb);
         OperationLogic.AssertStarted(sb);

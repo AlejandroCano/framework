@@ -11,9 +11,11 @@ export const IsolationEntity: Type<IsolationEntity> = new Type<IsolationEntity>(
 export interface IsolationEntity extends Entities.Entity {
   Type: "Isolation";
   name: string;
+  inactive: boolean;
 }
 
 export namespace IsolationMessage {
+  export const Isolation0IsInactive: MessageKey = new MessageKey("IsolationMessage", "Isolation0IsInactive");
   export const Entity0HasIsolation1ButCurrentIsolationIs2: MessageKey = new MessageKey("IsolationMessage", "Entity0HasIsolation1ButCurrentIsolationIs2");
   export const SelectAnIsolation: MessageKey = new MessageKey("IsolationMessage", "SelectAnIsolation");
   export const Entity0HasIsolation1ButEntity2HasIsolation3: MessageKey = new MessageKey("IsolationMessage", "Entity0HasIsolation1ButEntity2HasIsolation3");
