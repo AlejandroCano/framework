@@ -33,6 +33,23 @@ public class Schema : IImplementationsFinder
     public DateTimeKind DateTimeKind => TimeZoneMode == TimeZoneMode.Utc ? DateTimeKind.Utc : DateTimeKind.Local;
     public Func<Entity, Expression<Func<Entity, bool>>?>? AttachToUniqueFilter = null;
 
+    public event Func<Table, string, SqlPreCommandSimple?>? CacheFilter;
+
+    public Dictionary<Type, List<LambdaExpression>> BackgroundExecutionContexts { get; } = new();
+
+    public void RegisterBackgroundExecutionContext<T, R>(Expression<Func<T, R?>> context)
+        where T : Entity where R : class, IEntity
+    {
+        BackgroundExecutionContexts.GetOrCreate(typeof(T)).Add(context);
+    }
+
+    public IEnumerable<SqlPreCommandSimple> GetCacheFilters(Table table, string alias)
+    {
+        return CacheFilter?.GetInvocationList()
+            .Cast<Func<Table, string, SqlPreCommandSimple?>>()
+            .Select(f => f(table, alias)).NotNull() ?? Enumerable.Empty<SqlPreCommandSimple>();
+    }
+
     Version? version;
     public Version Version
     {

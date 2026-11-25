@@ -66,6 +66,9 @@ public static class ProcessLogic
         if (sb.AlreadyDefined(MethodInfo.GetCurrentMethod()))
             return;
 
+        sb.Schema.RegisterBackgroundExecutionContext((ProcessEntity p) => p.Data);
+        sb.Schema.RegisterBackgroundExecutionContext((ProcessEntity p) => p.User.Entity);
+
         sb.Include<ProcessAlgorithmSymbol>()
             .WithQuery(() => pa => new
             {

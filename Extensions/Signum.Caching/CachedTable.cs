@@ -86,7 +86,7 @@ class CachedTable<T> : CachedTableBase where T : Entity
                     if (CacheLogic.LogWriter != null)
                         CacheLogic.LogWriter.WriteLine("Load {0}".FormatWith(GetType().TypeName()));
 
-                    Connector.Current.ExecuteDataReaderOptionalDependency(query, OnChange, fr =>
+                    Connector.Current.ExecuteDataReaderOptionalDependency(GetLoadQuery(), OnChange, fr =>
                     {
                         object obj = rowReader(fr);
                         result[idGetter(obj)] = obj; //Could be repeated joins

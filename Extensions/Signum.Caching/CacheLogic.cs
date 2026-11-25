@@ -180,8 +180,42 @@ public static class CacheLogic
     public static TextWriter? LogWriter;
     public static List<T> ToListWithInvalidation<T>(this IQueryable<T> simpleQuery, Type type, string exceptionContext, Action<SqlNotificationEventArgs> invalidation)
     {
+        List<T> list = new List<T>();
+        ExecuteWithInvalidation(simpleQuery, type, exceptionContext, invalidation, (tr, connector, onChange) =>
+        {
+            SimpleReader? reader = null;
+            Expression<Func<IProjectionRow, T>> projectorExpression = (Expression<Func<IProjectionRow, T>>)tr.GetMainProjector();
+            Func<IProjectionRow, T> projector = projectorExpression.Compile();
+
+            using (new EntityCache())
+            using (var r = EntityCache.NewRetriever())
+            {
+                connector.ExecuteDataReaderDependency(tr.MainCommand, onChange, StartSqlDependencyAndEnableBrocker, fr =>
+                {
+                    reader ??= new SimpleReader(fr, r);
+                    list.Add(projector(reader));
+                }, CommandType.Text);
+
+                r.CompleteAll();
+            }
+        });
+        return list;
+    }
+
+    public static void SubscribeToInvalidation<T>(this IQueryable<T> simpleQuery, Type type, string exceptionContext, Action<SqlNotificationEventArgs> invalidation)
+    {
+        ExecuteWithInvalidation(simpleQuery, type, exceptionContext, invalidation, (tr, connector, onChange) =>
+        {
+            // Drain the result without materializing projections or retaining rows.
+            connector.ExecuteDataReaderDependency(tr.MainCommand, onChange, StartSqlDependencyAndEnableBrocker, _ => { }, CommandType.Text);
+        });
+    }
+
+    static void ExecuteWithInvalidation<T>(IQueryable<T> simpleQuery, Type type, string exceptionContext,
+        Action<SqlNotificationEventArgs> invalidation, Action<ITranslateResult, SqlServerConnector, OnChangeEventHandler> execute)
+    {
         if (!WithSqlDependency)
-            throw new InvalidOperationException("ToListWithInvalidation requires SqlDependency");
+            throw new InvalidOperationException("Query invalidation requires SqlDependency");
 
         ITranslateResult tr;
         using (ObjectName.OverrideOptions(new ObjectNameOptions { AvoidDatabaseName = true }))
@@ -200,7 +234,7 @@ public static class CacheLogic
                     throw new InvalidOperationException("The same transaction that loaded the data is invalidating it!") { Data = { { "query", tr.MainCommand.PlainSql() } } };
 
                 if (CacheLogic.LogWriter != null)
-                    CacheLogic.LogWriter.WriteLine("Change ToListWithInvalidations {0} {1}".FormatWith(typeof(T).TypeName()), exceptionContext);
+                    CacheLogic.LogWriter.WriteLine("Change SQL dependency {0} {1}".FormatWith(typeof(T).TypeName(), exceptionContext));
 
                 invalidation(args);
             }
@@ -210,38 +244,16 @@ public static class CacheLogic
             }
         }
 
-        SimpleReader? reader = null;
-
-        Expression<Func<IProjectionRow, T>> projectorExpression = (Expression<Func<IProjectionRow, T>>)tr.GetMainProjector();
-        Func<IProjectionRow, T> projector = projectorExpression.Compile();
-
-        List<T> list = new List<T>();
-
         CacheLogic.AssertSqlDependencyStarted();
 
         Table table = Schema.Current.Table(type);
         DatabaseName? db = table.Name.Schema?.Database;
-
         SqlServerConnector subConnector = (SqlServerConnector)Connector.Current.ForDatabase(db);
 
         if (CacheLogic.LogWriter != null)
-            CacheLogic.LogWriter.WriteLine("Load ToListWithInvalidations {0} {1}".FormatWith(typeof(T).TypeName()), exceptionContext);
+            CacheLogic.LogWriter.WriteLine("Load SQL dependency {0} {1}".FormatWith(typeof(T).TypeName(), exceptionContext));
 
-        using (new EntityCache())
-        using (var r = EntityCache.NewRetriever())
-        {
-            subConnector.ExecuteDataReaderDependency(tr.MainCommand, onChange, StartSqlDependencyAndEnableBrocker, fr =>
-            {
-                if (reader == null)
-                    reader = new SimpleReader(fr, r);
-
-                list.Add(projector(reader));
-            }, CommandType.Text);
-
-            r.CompleteAll();
-        }
-
-        return list;
+        execute(tr, subConnector, onChange);
     }
 
     public static void ExecuteDataReaderOptionalDependency(this Connector connector, SqlPreCommandSimple preCommand, OnChangeEventHandler change, Action<FieldReader> forEach, bool subscribeToChanges = true)

@@ -9,6 +9,8 @@ public class IsolationEntity : Entity
     [StringLengthValidator(Min = 3, Max = 100)]
     public string Name { get; set; }
 
+    public bool Inactive { get; set; }
+
     [AutoExpressionField]
     public override string ToString() => As.Expression(() => Name);
 
@@ -17,6 +19,8 @@ public class IsolationEntity : Entity
     {
         if (isolation == null)
             return null;
+
+        IsolationLogic.AssertActive(isolation);
 
         var curr = IsolationEntity.Current;
         if (curr != null)
@@ -40,6 +44,7 @@ public class IsolationEntity : Entity
 
     public static IDisposable UnsafeOverride(Lite<IsolationEntity>? isolation)
     {
+        IsolationLogic.AssertActive(isolation);
         var old = CurrentThreadVariable.Value;
 
         CurrentThreadVariable.Value = Tuple.Create(isolation);
@@ -89,6 +94,8 @@ public enum IsolationStrategy
 
 public enum IsolationMessage
 {
+    [Description("Isolation {0} is inactive. Restart the application after changing its inactive status.")]
+    Isolation0IsInactive,
     [Description("Entity {0} has isolation {1} but current isolation is {2}")]
     Entity0HasIsolation1ButCurrentIsolationIs2,
     SelectAnIsolation,

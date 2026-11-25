@@ -28,6 +28,7 @@ internal class CachedTableConstructor
 
         this.aliasGenerator = aliasGenerator;
         this.currentAlias = aliasGenerator.NextTableAlias(table.Name.Name);
+        cachedTable.FilterAlias = this.currentAlias.ToString();
 
         this.tupleType = TupleReflection.TupleChainType(this.columns.Select(GetColumnType));
 
@@ -219,6 +220,7 @@ internal class CachedTableConstructor
         Type elementType = mListField.FieldType.ElementType()!;
 
         CachedTableBase ctb = ciCachedTableMList.GetInvoker(elementType)(cachedTable.controller, mListField.TableMList, aliasGenerator, lastPartialJoin, remainingJoins);
+        ctb.Parent = cachedTable;
 
         if (cachedTable.subTables == null)
             cachedTable.subTables = new List<CachedTableBase>();
@@ -294,6 +296,7 @@ internal class CachedTableConstructor
                             string lastPartialJoin = CreatePartialInnerJoin(column);
 
                             ctb = ciCachedSemiTable.GetInvoker(type)(cachedTable.controller, aliasGenerator!, lastPartialJoin, remainingJoins, snapshot);
+                            ctb.Parent = cachedTable;
 
                             if (cachedTable.subTables == null)
                                 cachedTable.subTables = new List<CachedTableBase>();
@@ -330,6 +333,7 @@ internal class CachedTableConstructor
                         string lastPartialJoin = CreatePartialInnerJoin(column);
 
                         CachedTableBase ctb = ciCachedTable.GetInvoker(type)(cachedTable.controller, aliasGenerator, lastPartialJoin, remainingJoins);
+                        ctb.Parent = cachedTable;
 
                         if (cachedTable.subTables == null)
                             cachedTable.subTables = new List<CachedTableBase>();

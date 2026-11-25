@@ -2,6 +2,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Signum.Authorization;
 using Signum.Cache;
+using Signum.Utilities.ExpressionTrees;
 
 namespace Signum.Processes;
 
@@ -130,7 +131,9 @@ public static class ProcessRunner
     internal static List<T> ToListWakeup<T>(this IQueryable<T> query, string action)
     {
         if (CacheLogic.WithSqlDependency)
-            query.ToListWithInvalidation(typeof(ProcessEntity), action, a => WakeUp(action, a));
+            // Execution-context filters can introduce joins unsupported by SqlDependency.
+            // Subscribe without materializing rows; the selection below still applies all filters.
+            query.DisableQueryFilter().SubscribeToInvalidation(typeof(ProcessEntity), action, a => WakeUp(action, a));
 
         return query.ToList();
     }

@@ -38,6 +38,8 @@ class CachedTableMList<T> : CachedTableBase
 
             ctr.remainingJoins = lastPartialJoin + ctr.currentAlias + "." + table.BackReference.Name.SqlEscape(isPostgres) + "\n" + remainingJoins;
 
+            select += ctr.remainingJoins;
+
             query = new SqlPreCommandSimple(select);
         }
 
@@ -85,7 +87,7 @@ class CachedTableMList<T> : CachedTableBase
                     if (CacheLogic.LogWriter != null)
                         CacheLogic.LogWriter.WriteLine("Load {0}".FormatWith(GetType().TypeName()));
 
-                    Connector.Current.ExecuteDataReaderOptionalDependency(query, OnChange, fr =>
+                    Connector.Current.ExecuteDataReaderOptionalDependency(GetLoadQuery(), OnChange, fr =>
                     {
                         object obj = rowReader(fr);
                         PrimaryKey parentId = parentIdGetter(obj);

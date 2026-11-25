@@ -16,6 +16,8 @@ public abstract class CachedTableBase
     internal List<CachedTableBase>? subTables;
     public List<CachedTableBase>? SubTables { get { return subTables; } }
     protected SqlPreCommandSimple query = null!;
+    internal CachedTableBase? Parent;
+    internal string FilterAlias = null!;
     internal ICacheLogicController controller;
     internal CachedTableConstructor Constructor = null!;
 
@@ -30,6 +32,22 @@ public abstract class CachedTableBase
     internal CachedTableBase(ICacheLogicController controller)
     {
         this.controller = controller;
+    }
+
+    internal SqlPreCommandSimple GetLoadQuery()
+    {
+        var filters = new List<SqlPreCommandSimple>();
+        for (var current = this; current != null; current = current.Parent)
+        {
+            if (current.Table is Table table)
+                filters.AddRange(Schema.Current.GetCacheFilters(table, current.FilterAlias));
+        }
+
+        if (filters.Count == 0)
+            return query;
+
+        return new SqlPreCommandSimple(query.Sql + "\nWHERE " + filters.ToString(f => "(" + f.Sql + ")", " AND "),
+            query.Parameters.EmptyIfNull().Concat(filters.SelectMany(f => f.Parameters.EmptyIfNull())).ToList());
     }
 
     protected void OnChange(object sender, SqlNotificationEventArgs args)
