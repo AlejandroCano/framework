@@ -282,6 +282,16 @@ public abstract class AuthCache<RT, AR, R, K, A, AM> : IManualAuth<K, A>
             return cache.CoerceValue(Role, key, raw);
         }
 
+        internal bool ShouldExport(K key, A allowed)
+        {
+            if (!allowed.Equals(GetAllowedBase(key)))
+                return true;
+
+            // Without an inherited override, rebuilding the cache uses the role default, which may auto-upgrade access.
+            return !baseCaches.Any(b => b.rules.OverrideDictionary?.ContainsKey(key) == true) &&
+                !allowed.Equals(cache.CoerceValue(Role, key, rules.DefaultAllowed(key)));
+        }
+
         internal DefaultDictionary<K, A> DefaultDictionary()
         {
             return rules;
@@ -301,9 +311,8 @@ public abstract class AuthCache<RT, AR, R, K, A, AM> : IManualAuth<K, A>
             select new XElement("Role",
                 new XAttribute("Name", r.ToString()!),
                     from k in allKeys ?? (rac.DefaultDictionary().OverrideDictionary?.Keys).EmptyIfNull()
-                    let allowedBase = rac.GetAllowedBase(k)
                     let allowed = rac.GetAllowed(k)
-                    where allKeys != null || !allowed.Equals(allowedBase)
+                    where allKeys != null || rac.ShouldExport(k, allowed)
                     let resource = resourceToString(k)
                     orderby resource
                     select new XElement(elementName,
