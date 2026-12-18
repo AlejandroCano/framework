@@ -264,17 +264,36 @@ public static class EmailTemplateLogic
     
     public static IEnumerable<EmailMessageEntity> CreateEmailMessage(this Lite<EmailTemplateEntity> liteTemplate, ModifiableEntity? modifiableEntity = null, IEmailModel? model = null, CultureInfo? cultureInfo = null)
     {
-        EmailTemplateEntity template = GetEmailTemplate(liteTemplate);
-
-        return CreateEmailMessage(template, modifiableEntity, ref model, cultureInfo);
+        return GetEmailTemplate(liteTemplate).CreateEmailMessage(modifiableEntity, model, cultureInfo);
     }
 
     public static IEnumerable<EmailMessageEntity> CreateEmailMessage(this EmailTemplateEntity template, ModifiableEntity? modifiableEntity = null, IEmailModel? model = null, CultureInfo? cultureInfo = null)
     {
-        return CreateEmailMessage(template, modifiableEntity, ref model, cultureInfo);
+        return template.CreateEmailMessageWithOverrides(null, modifiableEntity, model, cultureInfo);
     }
 
-    private static IEnumerable<EmailMessageEntity> CreateEmailMessage(EmailTemplateEntity template, ModifiableEntity? modifiableEntity, ref IEmailModel? model, CultureInfo? cultureInfo = null)
+    public static IEnumerable<EmailMessageEntity> CreateEmailMessageWithOverrides(this Lite<EmailTemplateEntity> liteTemplate, EmailAddressOverrides? overrides, ModifiableEntity? modifiableEntity = null, IEmailModel? model = null, CultureInfo? cultureInfo = null)
+    {
+        return GetEmailTemplate(liteTemplate).CreateEmailMessageWithOverrides(overrides, modifiableEntity, model, cultureInfo);
+    }
+
+    public static IEnumerable<EmailMessageEntity> CreateEmailMessageWithOverrides(this EmailTemplateEntity template, EmailAddressOverrides? overrides, ModifiableEntity? modifiableEntity = null, IEmailModel? model = null, CultureInfo? cultureInfo = null)
+    {
+        return Build(template, modifiableEntity, model, cultureInfo, builder => builder.CreateEmailMessageInternal(overrides));
+    }
+
+    public static List<EmailMessageAddresses> PreviewEmailAddresses(this Lite<EmailTemplateEntity> liteTemplate, ModifiableEntity? modifiableEntity = null, IEmailModel? model = null, EmailAddressOverrides? overrides = null)
+    {
+        return GetEmailTemplate(liteTemplate).PreviewEmailAddresses(modifiableEntity, model, overrides);
+    }
+
+    /// <summary>Resolves one address group per message without rendering the subject, body or attachments.</summary>
+    public static List<EmailMessageAddresses> PreviewEmailAddresses(this EmailTemplateEntity template, ModifiableEntity? modifiableEntity = null, IEmailModel? model = null, EmailAddressOverrides? overrides = null)
+    {
+        return Build(template, modifiableEntity, model, null, builder => builder.GetAddresses(overrides));
+    }
+
+    static List<T> Build<T>(EmailTemplateEntity template, ModifiableEntity? modifiableEntity, IEmailModel? model, CultureInfo? cultureInfo, Func<EmailMessageBuilder, IEnumerable<T>> build)
     {
         Entity? entity = null;
         if (template.Model != null)
@@ -293,7 +312,7 @@ public static class EmailTemplateLogic
         using (template.DisableAuthorization ? ExecutionMode.Global() : null)
         {
             var emailBuilder = new EmailMessageBuilder(template, entity, model, cultureInfo);
-            return emailBuilder.CreateEmailMessageInternal().ToList();
+            return build(emailBuilder).ToList();
         }
     }
 

@@ -302,7 +302,8 @@ public static class EmailLogic
                 {
                     var entity = args.TryGetArgC<ModifiableEntity>() ?? args.TryGetArgC<Lite<Entity>>()?.RetrieveAndRemember();
 
-                    var emailMessageEntity = et.ToLite().CreateEmailMessage(entity).FirstOrDefault();
+                    var overrides = args.TryGetArgC<EmailAddressOverrides>();
+                    var emailMessageEntity = et.ToLite().CreateEmailMessageWithOverrides(overrides, entity).FirstOrDefault();
                     if (emailMessageEntity == null)
                     {
                         throw new InvalidOperationException("No suitable recipients were found");

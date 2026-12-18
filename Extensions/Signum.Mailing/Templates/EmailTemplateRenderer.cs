@@ -6,6 +6,13 @@ using Signum.Authorization;
 
 namespace Signum.Mailing.Templates;
 
+/// <summary>Null keeps the automatic value. Explicit recipients replace the template and model recipients, never the SMTP additions.</summary>
+public sealed record EmailAddressOverrides(EmailFromEmbedded? From = null, IReadOnlyList<EmailOwnerRecipientData>? Recipients = null);
+
+public sealed record EmailMessageAddresses(EmailFromEmbedded From, IReadOnlyList<EmailOwnerRecipientData> Recipients, IReadOnlyList<EmailOwnerRecipientData> AdditionalRecipients)
+{
+    public IEnumerable<EmailOwnerRecipientData> AllRecipients => Recipients.Concat(AdditionalRecipients);
+}
 
 class EmailMessageBuilder
 {
@@ -30,26 +37,44 @@ class EmailMessageBuilder
         this.cultureInfo = cultureInfo;
     }
 
-
-
-
-    public IEnumerable<EmailMessageEntity> CreateEmailMessageInternal()
+    public IEnumerable<EmailMessageEntity> CreateEmailMessageInternal(EmailAddressOverrides? overrides)
     {
-        if (this.qd != null)
-            ExecuteQuery();
+        // Render while each sender/recipient group's query rows are still in scope.
+        foreach (var addresses in GetAddresses(overrides))
+            yield return CreateEmailMessageInternal(addresses.From, addresses.AllRecipients);
+    }
 
-        foreach (EmailFromEmbedded from in GetFrom())
+    public IEnumerable<EmailMessageAddresses> GetAddresses(EmailAddressOverrides? overrides)
+    {
+        if (overrides?.From != null)
+            ArgumentException.ThrowIfNullOrWhiteSpace(overrides.From.EmailAddress);
+
+        if (overrides?.Recipients != null)
         {
-            foreach (List<EmailOwnerRecipientData> recipients in GetRecipients())
-            {
-                EmailMessageEntity email = CreateEmailMessageInternal(from, recipients);
+            ArgumentOutOfRangeException.ThrowIfZero(overrides.Recipients.Count);
+            foreach (var recipient in overrides.Recipients)
+                ArgumentException.ThrowIfNullOrWhiteSpace(recipient.OwnerData.Email);
+        }
 
-                yield return email;
+        if (this.qd != null)
+            ExecuteQuery(overrides);
+
+        foreach (var from in GetFrom(overrides?.From))
+        {
+            foreach (var recipients in GetRecipients(overrides?.Recipients))
+            {
+                var additional = emailSenderConfig?.AdditionalRecipients
+                    .Where(a => a.EmailOwner == null && a.EmailAddress.HasText())
+                    .Select(r => new EmailOwnerRecipientData(new EmailOwnerData { DisplayName = r.DisplayName, Email = r.EmailAddress }) { Kind = r.Kind })
+                    .ToList() ?? [];
+
+                if (recipients.Count > 0 || additional.Count > 0)
+                    yield return new EmailMessageAddresses(from, recipients, additional);
             }
         }
     }
 
-    private EmailMessageEntity CreateEmailMessageInternal(EmailFromEmbedded from, List<EmailOwnerRecipientData> recipients)
+    private EmailMessageEntity CreateEmailMessageInternal(EmailFromEmbedded from, IEnumerable<EmailOwnerRecipientData> recipients)
     {
         EmailMessageEntity email;
         try
@@ -156,8 +181,14 @@ class EmailMessageBuilder
         return (TextTemplateParser.BlockNode)message.SubjectParsedNode;
     }
 
-    IEnumerable<EmailFromEmbedded> GetFrom()
+    IEnumerable<EmailFromEmbedded> GetFrom(EmailFromEmbedded? overrideFrom)
     {
+        if (overrideFrom != null)
+        {
+            yield return overrideFrom.Clone();
+            yield break;
+        }
+
         if (template.From != null)
         {
             if (template.From.AddressSource == EmailAddressSource.QueryToken)
@@ -250,8 +281,14 @@ class EmailMessageBuilder
         }
     }
 
-    IEnumerable<List<EmailOwnerRecipientData>> GetRecipients()
+    IEnumerable<IReadOnlyList<EmailOwnerRecipientData>> GetRecipients(IReadOnlyList<EmailOwnerRecipientData>? overrideRecipients)
     {
+        if (overrideRecipients != null)
+        {
+            yield return overrideRecipients;
+            yield break;
+        }
+
         foreach (List<EmailOwnerRecipientData> recipients in TokenRecipientsCrossProduct(template.Recipients.Where(a => a.AddressSource == EmailAddressSource.QueryToken).ToList(), 0))
         {
             recipients.AddRange(template.Recipients.Where(a => a.AddressSource != EmailAddressSource.QueryToken).Select(tr =>
@@ -267,15 +304,7 @@ class EmailMessageBuilder
             if (model != null)
                 recipients.AddRange(model.GetRecipients());
 
-            if (emailSenderConfig != null)
-            {
-                recipients.AddRange(emailSenderConfig.AdditionalRecipients.Where(a => a.EmailOwner == null).Select(r =>
-                    new EmailOwnerRecipientData(new EmailOwnerData { CultureInfo = null, DisplayName = r.DisplayName, Email = r.EmailAddress, Owner = r.EmailOwner }) { Kind = r.Kind }));
-            }
-
-            var validRecipients = recipients.Where(r => r.OwnerData.Email.HasText());
-            if (validRecipients.Any())
-                yield return validRecipients.ToList();
+            yield return recipients.Where(r => r.OwnerData.Email.HasText()).ToList();
         }
     }
 
@@ -353,17 +382,18 @@ class EmailMessageBuilder
         }
     }
 
-    void ExecuteQuery()
+    void ExecuteQuery(EmailAddressOverrides? overrides)
     {
         var qd = this.qd!;
         using (this.template.DisableAuthorization ? ExecutionMode.Global() : null)
         {
             List<QueryToken> tokens = new List<QueryToken>();
-            if (template.From != null && template.From.Token != null)
+            if (overrides?.From == null && template.From?.Token != null)
                 tokens.Add(template.From.Token.Token);
 
-            foreach (var tr in template.Recipients.Where(r => r.Token != null))
-                tokens.Add(tr.Token!.Token);
+            if (overrides?.Recipients == null)
+                foreach (var tr in template.Recipients.Where(r => r.Token != null))
+                    tokens.Add(tr.Token!.Token);
 
             foreach (var t in template.Messages)
             {
