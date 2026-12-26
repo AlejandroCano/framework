@@ -1,10 +1,13 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using System.Threading.RateLimiting;
 using Signum.API.Filters;
 using Signum.Authorization.AuthToken;
 
 namespace Signum.Authorization.ResetPassword;
 
+[ResetPasswordLimit]
 [ValidateModelFilter]
 public class ResetPasswordController : ControllerBase
 {
@@ -70,5 +73,24 @@ public class ResetPasswordController : ControllerBase
     {
         ModelState.AddModelError(field, error);
         return new BadRequestObjectResult(ModelState);
+    }
+}
+
+internal sealed class ResetPasswordLimitAttribute : ActionFilterAttribute
+{
+    private static readonly PartitionedRateLimiter<string> Limiter =
+        PartitionedRateLimiter.Create<string, string>(ip => RateLimitPartition.GetFixedWindowLimiter(ip,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+
+    public override void OnActionExecuting(ActionExecutingContext context)
+    {
+        using var lease = Limiter.AttemptAcquire(context.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+        if (!lease.IsAcquired)
+            context.Result = new StatusCodeResult(429);
     }
 }

@@ -1,4 +1,6 @@
-using Azure.Core;
+using System.Security.Cryptography;
+using System.Text;
+using Signum.Utilities.ExpressionTrees;
 using Signum.Mailing;
 using Signum.Mailing.Templates;
 
@@ -25,8 +27,8 @@ public static class ResetPasswordRequestLogic
         AuthLogic.OnDeactivateUser = u =>
         {
             var config = EmailLogic.Configuration;
-            var request = ResetPasswordRequestLogic.ResetPasswordRequest(u);
-            var url = $"{config.UrlLeft}/auth/resetPassword?code={request.Code}";
+            ResetPasswordRequestLogic.ResetPasswordRequest(u, out var code);
+            var url = $"{config.UrlLeft}/auth/resetPassword?code={code}";
 
             var mail = new UserLockedMail(u, url);
             mail.SendMailAsync();
@@ -96,8 +98,9 @@ public static class ResetPasswordRequestLogic
 
         using (AuthLogic.Disable())
         {
+            var hash = HashCodeForReset(code);
             var rpr = Database.Query<ResetPasswordRequestEntity>()
-                 .Where(r => r.Code == code)
+                 .Where(r => r.Code == hash)
                  .SingleOrDefaultEx();
 
             if (rpr == null)
@@ -113,13 +116,18 @@ public static class ResetPasswordRequestLogic
             if (passwordError != null)
                 return null;
 
-			RemoveOtherRequests(rpr);
+            using var tr = new Transaction();
+            LockUser(rpr.User);
+            if (!Database.Query<ResetPasswordRequestEntity>().Any(r => r.Is(rpr) && r.IsValid))
+                throw new ResetPasswordException(rpr.Validate() ?? ResetPasswordMessage.TheCodeOfYourLinkIsIncorrect.NiceToString());
+
+            RemoveOtherRequests(rpr);
             
 			using (UserHolder.UserSession(rpr.User))
             {
                 rpr.Execute(ResetPasswordRequestOperation.Execute, password);
             }
-            return rpr;
+            return tr.Commit(rpr);
         }
     }
 
@@ -127,11 +135,15 @@ public static class ResetPasswordRequestLogic
     {
         using (AuthLogic.Disable())
         {
+            var hash = HashCodeForReset(code);
             var rpr = Database.Query<ResetPasswordRequestEntity>()
-                 .Where(r => r.Code == code)
+                 .Where(r => r.Code == hash)
                  .SingleOrDefaultEx();
 
             if (rpr == null)
+                throw new ResetPasswordException(ResetPasswordMessage.TheCodeOfYourLinkIsIncorrect.NiceToString());
+
+            if (rpr.Used)
                 throw new ResetPasswordException(ResetPasswordMessage.TheCodeOfYourLinkIsIncorrect.NiceToString());
 
             SendResetPasswordRequestEmail(rpr.User.Email!);
@@ -166,9 +178,11 @@ public static class ResetPasswordRequestLogic
             {
                 foreach (var user in users)
                 {
-                    var request = ResetPasswordRequest(user);
+                    var request = IssueRequest(user, true, out var code);
+                    if (request == null)
+                        continue;
 
-                    string url = EmailLogic.Configuration.UrlLeft + @"/auth/ResetPassword?code={0}".FormatWith(request.Code);
+                    string url = EmailLogic.Configuration.UrlLeft + @"/auth/ResetPassword?code={0}".FormatWith(code);
 
                     using (AuthLogic.Disable())
                         new ResetPasswordRequestEmail(request, url).SendMail();
@@ -187,28 +201,51 @@ public static class ResetPasswordRequestLogic
         }
     }
 
-    public static ResetPasswordRequestEntity ResetPasswordRequest(UserEntity user, int maxValidCodes = 5)
+    private static string HashCodeForReset(string code)
+    {
+        if (code == null || code.Length != 32 || !code.All(char.IsAsciiHexDigit))
+            throw new ResetPasswordException(ResetPasswordMessage.TheCodeOfYourLinkIsIncorrect.NiceToString());
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(code)));
+    }
+
+    private static void LockUser(UserEntity user)
+    {
+        if (!Schema.Current.Settings.IsPostgres)
+            Database.Query<UserEntity>().WithHint("UPDLOCK").Where(u => u.Is(user)).Select(u => u.Id).SingleEx();
+    }
+
+    public static ResetPasswordRequestEntity ResetPasswordRequest(UserEntity user, out string code)
+        => IssueRequest(user, false, out code)!;
+
+    private static ResetPasswordRequestEntity? IssueRequest(UserEntity user, bool throttle, out string code)
     {
         using (OperationLogic.AllowSave<UserEntity>())
         using (AuthLogic.Disable())
+        using (var tr = new Transaction())
         {
-
-            CancelExcess(user, maxValidCodes-1);
-
-            var rpr = new ResetPasswordRequestEntity
+            LockUser(user);
+            var since = Clock.Now.AddMinutes(-15);
+            if (throttle && Database.Query<ResetPasswordRequestEntity>()
+                .Count(r => r.User.Is(user) && r.RequestDate >= since) >= 5)
             {
-                Code = Random.Shared.NextString(32),
+                code = "";
+                tr.Commit();
+                return null;
+            }
+
+            CancelResetPasswordRequests(user);
+            code = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            var request = new ResetPasswordRequestEntity
+            {
+                Code = HashCodeForReset(code),
                 User = user,
                 RequestDate = Clock.Now,
             }.Save();
 
-
-            //RemoveOtherRequests(rpr);
-            return rpr; ;
+            return tr.Commit(request);
         }
     }
-
-
 
     private static void RemoveOtherRequests(ResetPasswordRequestEntity rpr)
     {
@@ -217,22 +254,6 @@ public static class ResetPasswordRequestLogic
             .UnsafeUpdate()
             .Set(e => e.Used, e => true)
             .Execute();
-    }
-
-    private static void CancelExcess(UserEntity user, int maxValidCodes)
-    {
-        var valid = Database.Query<ResetPasswordRequestEntity>()
-             .Where(r => r.User.Is(user) && r.IsValid)
-             .OrderByDescending(r => r.RequestDate)
-             .Select(r => r.ToLite()).Take(maxValidCodes).ToList();
-
-
-
-        Database.Query<ResetPasswordRequestEntity>()
-      .Where(r => r.User.Is(user) && r.IsValid && !valid.Any(c => c.Is(r)))
-      .UnsafeUpdate()
-      .Set(e => e.Used, e => true)
-      .Execute();
     }
 
     private static void CancelResetPasswordRequests(UserEntity user)

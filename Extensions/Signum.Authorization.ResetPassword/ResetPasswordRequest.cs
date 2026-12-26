@@ -15,13 +15,13 @@ public class ResetPasswordRequestEntity : Entity
     public bool Used { get; set; }
 
     private static Expression<Func<ResetPasswordRequestEntity, bool>> IsValidExpression = r => 
-        !r.Used && !r.IsExpired;
+        r.Code.Length == 64 && !r.Used && !r.IsExpired;
 
     [ExpressionField(nameof(IsValidExpression))]
     public bool IsValid => IsValidExpression.Evaluate(this);
 
     private static Expression<Func<ResetPasswordRequestEntity, bool>> IsExpiredExpression = r => 
-        Clock.Now >= r.RequestDate.AddHours(2);
+        Clock.Now >= r.RequestDate.AddMinutes(30);
 
     [ExpressionField(nameof(IsExpiredExpression))]
     public bool IsExpired => IsExpiredExpression.Evaluate(this);
